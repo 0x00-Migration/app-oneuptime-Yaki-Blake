@@ -1,2 +1,7 @@
 node_modules/
 .acde/
+.pack/
+.acde-sdk/
+
+# Runtime data lives in the platform data directory, not in the repo.
+.data/

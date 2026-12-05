@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>OneUptime</title>
+  <link rel="stylesheet" href="./app.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">◉ OneUptime</div>
+    <nav id="nav" hidden aria-label="主导航">
+      <button type="button" data-view="monitors">监控</button>
+      <button type="button" data-view="incidents">故障</button>
+      <button type="button" data-view="statuspages">状态页</button>
+      <button type="button" id="logout">退出登录</button>
+    </nav>
+    <div id="uname" class="uname" aria-live="polite"></div>
+  </header>
+
+  <main>
+    <!-- 功能 1：注册登录 -->
+    <section id="view-auth" class="view">
+      <h1>登录或注册</h1>
+      <p class="lead">对接口的可用性监控、故障自动建单与状态页。首个注册的账号自动成为管理员。</p>
+      <form id="auth-form" class="card">
+        <label for="auth-name">用户名</label>
+        <input id="auth-name" name="name" autocomplete="username" minlength="3" placeholder="3–32 个字符" />
+        <label for="auth-password">密码</label>
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6" placeholder="至少 6 位" />
+        <div class="row">
+          <button type="button" id="btn-register" class="primary">注册</button>
+          <button type="button" id="btn-login">登录</button>
+        </div>
+        <p id="auth-error" class="error" hidden role="alert"></p>
+      </form>
+    </section>
+
+    <!-- 功能 2：新建对测试接口的 HTTP 监控 -->
+    <section id="view-monitors" class="view" hidden>
+      <h2>HTTP 监控</h2>
+      <p class="lead">内置测试接口 <code>/api/test-endpoint</code>，把它的状态切到 fail 即可触发故障自动建单。</p>
+
+      <form id="monitor-form" class="card">
+        <h3>新建监控</h3>
+        <div class="grid">
+          <div><label for="mon-name">名称</label><input id="mon-name" placeholder="例如 测试接口" /></div>
+          <div><label for="mon-url">URL</label><input id="mon-url" value="http://localhost/api/test-endpoint" /></div>
+          <div><label for="mon-interval">检查间隔（秒）</label><input id="mon-interval" type="number" min="1" max="3600" value="10" /></div>
+        </div>
+        <label class="inline"><input id="mon-incidents" type="checkbox" checked /> 失败时自动创建故障</label>
+        <div class="row"><button type="submit" id="btn-create-monitor" class="primary">新建监控</button></div>
+      </form>
+
+      <div class="card">
+        <h3>测试接口状态</h3>
+        <p>当前：<strong id="test-current">ok</strong></p>
+        <div class="row">
+          <button type="button" data-test-state="ok">设为正常 (ok)</button>
+          <button type="button" data-test-state="fail">设为失败 (fail)</button>
+          <button type="button" id="btn-check-all">立即检查全部</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>监控列表</h3>
+        <p id="monitor-empty" class="muted">还没有监控。上面新建一个。</p>
+        <ul id="monitor-list" class="list" aria-live="polite"></ul>
+      </div>
+    </section>
+
+    <!-- 功能 3：监控失败时自动建故障 -->
+    <section id="view-incidents" class="view" hidden>
+      <h2>故障</h2>
+      <p class="lead">监控探测失败且勾选了「自动创建故障」时，这里会自动出现一条未解决故障。</p>
+      <div class="card">
+        <p id="incident-empty" class="muted">目前没有故障。</p>
+        <ul id="incident-list" class="list" aria-live="polite"></ul>
+      </div>
+    </section>
+
+    <!-- 功能 4：建状态页显示监控 -->
+    <section id="view-statuspages" class="view" hidden>
+      <h2>状态页</h2>
+      <form id="page-form" class="card">
+        <h3>新建状态页</h3>
+        <label for="page-name">名称</label>
+        <input id="page-name" placeholder="例如 服务状态" />
+        <fieldset id="page-monitors"><legend>关联的监控</legend></fieldset>
+        <div class="row"><button type="submit" id="btn-create-page" class="primary">新建状态页</button></div>
+      </form>
+      <div class="card">
+        <h3>全部状态页</h3>
+        <p id="page-empty" class="muted">还没有状态页。</p>
+        <ul id="page-list" class="list"></ul>
+      </div>
+      <div id="overview" class="card" hidden aria-live="polite"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden role="status"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
