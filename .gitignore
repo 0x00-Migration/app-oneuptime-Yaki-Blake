@@ -1,7 +1,9 @@
 node_modules/
 .acde/
 .pack/
-.acde-sdk/
+
+# The .acde-sdk/ directory IS committed: package.json depends on file:./.acde-sdk,
+# and CI runs `bun install --frozen-lockfile` on a fresh clone without it otherwise.
 
 # Runtime data lives in the platform data directory, not in the repo.
 .data/
