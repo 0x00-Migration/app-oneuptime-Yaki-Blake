@@ -192,13 +192,22 @@ const startProbeLoop = () => {
     if (probeTimer) { clearInterval(probeTimer); }
     probeTimer = setInterval(async () => {
         const now = Date.now();
-        for (const monitor of Object.values(monitors)) {
-            if (!monitor.enabled) { continue; }
+        // 并行探测并限时：单个慢/超时监控不再串行拖住整轮，避免稳定运行时被一个坏目标拖垮。
+        const due = Object.values(monitors).filter((monitor) => {
+            if (!monitor.enabled) { return false; }
             const st = status[monitor.id];
             const interval = Math.max(1, Number(monitor.interval) || 10) * 1000;
-            if (st && now - st.lastCheck < interval) { continue; }
-            try { await probeNow(monitor); } catch (err) { console.error('[oneuptime] probe failed:', err.message); }
-        }
+            return !st || now - st.lastCheck >= interval;
+        });
+        await Promise.all(due.map(async (monitor) => {
+            try {
+                const result = await Promise.race([
+                    probeNow(monitor),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('probe deadline')), 6000).unref?.()),
+                ]);
+                return result;
+            } catch (err) { console.error('[oneuptime] probe failed:', err.message); }
+        }));
     }, 1000);
     if (probeTimer.unref) { probeTimer.unref(); }
 };

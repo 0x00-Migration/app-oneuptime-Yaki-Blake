@@ -120,6 +120,18 @@ describe('oneuptime', () => {
         await expect(app.locator('#health-meta')).toContainText('1 个监控');
         await expect(app.locator('#health-permonitor')).toContainText('健康分里的监控');
         await expect(app.locator('#health-permonitor')).toContainText('可用率');
+
+        // 造一个自动故障后健康分应下降，并标出未解决故障数。
+        await toMonitors(app);
+        await app.locator('button[data-test-state=fail]').click();
+        await app.getByRole('button', { name: '立即检查全部' }).click();
+        await app.getByRole('button', { name: '健康分', exact: true }).click();
+        await expect(app.locator('#health-meta')).toContainText('1 个未解决故障');
+        const downScore = parseInt(await app.locator('#health-score').textContent(), 10);
+        expect(downScore).toBeLessThan(100);
+        // 测试端点是全局状态，必须恢复 ok，避免污染后续用例。
+        await toMonitors(app);
+        await app.locator('button[data-test-state=ok]').click();
     });
 
     test('新功能：故障 MTTR 统计反映自动建单与恢复', async ({ app }) => {
