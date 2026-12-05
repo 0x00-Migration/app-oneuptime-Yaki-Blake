@@ -82,6 +82,20 @@
       "description": "查看状态页概览：各监控当前状态、今日可用率与未解决故障，验收项④。",
       "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
       "annotations": { "readOnly": true }
+    },
+    {
+      "name": "get_health_score",
+      "description": "新功能：全局健康分（各监控历史可用率均值，按未解决故障扣分），含每个监控的可用率明细。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "outputSchema": { "type": "object", "properties": { "score": { "type": ["number", "null"] }, "label": { "type": "string" }, "monitorCount": { "type": "number" }, "openIncidents": { "type": "number" } } },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "get_incident_stats",
+      "description": "新功能：故障 MTTR（平均恢复时长）与自动建单占比统计。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "outputSchema": { "type": "object", "properties": { "total": { "type": "number" }, "open": { "type": "number" }, "resolved": { "type": "number" }, "automatic": { "type": "number" } } },
+      "annotations": { "readOnly": true }
     }
   ]
 }

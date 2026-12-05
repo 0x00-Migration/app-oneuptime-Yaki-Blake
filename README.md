@@ -38,14 +38,14 @@ static/app.css       样式
 acdev check          # 配置自检
 acdev dev            # 起运行时，改文件自动重建
 acdev build          # 出包
-acdev test           # 四项验收，一条命令
+acdev test           # 六项验收（四项核心 + 两项新功能），一条命令
 ```
 
-`acdev test` 跑 `acceptance.e2e.ts`：注册登录、新建监控、自动建故障、状态页各一条，每条开自己的账号。断言走页面本身，点按钮、打字、读 DOM，不绕过界面直接调接口。
+`acdev test` 跑 `acceptance.e2e.ts`：注册登录、新建监控、自动建故障、状态页、健康分、故障 MTTR 统计各一条（6/6），每条开自己的账号。断言走页面本身，点按钮、打字、读 DOM，不绕过界面直接调接口。
 
 ## 应用动作（总管可操作 / 可调用）
 
-四项功能都声明成了「应用动作」，总管把它们当工具调用，页面用 `acde:actions` 的 `handle()` 实现，和人点界面走同一套状态与函数。本地自测：`acdev action oneuptime <动作> '<参数 JSON>'`。
+四项核心功能与两项新功能都声明成了「应用动作」，总管把它们当工具调用，页面用 `acde:actions` 的 `handle()` 实现，和人点界面走同一套状态与函数。本地自测：`acdev action oneuptime <动作> '<参数 JSON>'`。
 
 | 动作 | 核心任务 | 测试数据 | 预期结果 |
 | --- | --- | --- | --- |
@@ -57,6 +57,8 @@ acdev test           # 四项验收，一条命令
 | `list_incidents` | ③自动建故障 | `{}` | 返回故障列表，自动建的单 `isCreatedAutomatically=true` |
 | `create_status_page` | ④建状态页 | `{"name":"服务状态","monitorIds":["<监控 id>"]}` | 返回状态页 id |
 | `view_status_page` | ④查看概览 | `{"id":"<状态页 id>"}` | 返回各监控状态、可用率与未解决故障 |
+| `get_health_score` | 新功能：全局健康分 | `{}` | 返回 score/label/monitorCount/openIncidents，界面进健康分页 |
+| `get_incident_stats` | 新功能：故障 MTTR 统计 | `{}` | 返回 total/open/resolved/automatic/mttrMs |
 | `get_state` | 辅助：查当前状态 | `{}` | 返回 user/view/监控数/故障数/状态页数 |
 
 ## 数据
@@ -88,9 +90,11 @@ statusPages.json    id → { name, monitorIds[], announcements[], owner }
 | --- | --- | --- |
 | 内置可控测试端点 `/api/test-endpoint` | 干净评审机没有外部 HTTP 测试端点，否则功能 2、3 的失败场景无法稳定触发 | 浏览器访问 `/api/test-endpoint?state=ok` 返回 200、`?state=fail` 返回 500；应用内把监控 URL 指向它，切 fail 后立即检查 → 自动建故障 |
 | 一键切换端点状态（`set_test_endpoint` 动作 + 界面按钮） | 让评审和管理器 agent 不必改配置就能构造成功/失败两种状态 | `acdev action oneuptime set_test_endpoint '{"state":"fail"}'` 返回 `{"ok":true,"output":{"state":"fail"}}`，配合 `check_monitor` 触发故障，再切回 ok 自动解决 |
+| 全局健康分（`/api/health-score` + 「健康分」视图） | 上游只逐条展示监控，没有跨监控的单值健康度；这里按各监控历史可用率取均值，每个未解决故障扣 10 分 | 建一个指向测试端点的监控并探测 → 点「健康分」→ 显示 `100% / 优秀`，下方列出该监控可用率；切测试端点 fail 并建出故障后健康分下降 |
+| 故障 MTTR 统计（`/api/incident-stats`） | 上游只显示单条故障，不聚合恢复时长；这里给出平均恢复时长与自动建单占比 | 造一条自动故障再恢复 → 点「健康分」→ MTTR 卡显示 `共 1 条故障 … 1 条自动创建 … 平均恢复时长`；`acdev action oneuptime get_incident_stats '{}'` 返回同口径 JSON |
 
 ## 与原版的差异 / 已知问题
 
 - 这是重写实现，不含上游源码；登录免邮件验证码（首个账号直接 admin），失败告警只做「自动建故障 + SSE 广播」，不含上游的规则引擎、通知渠道与 ClickHouse 指标。
 - HTTP 监控只判状态码 200–399 为正常，不做上游的关键字 / JSON / 证书过期等高级判据；指向内置测试端点时为进程内判定，不产生真实网络流量。
-- 依赖 `acdev vm start` 建立连接，而本机 WHPX 无法设置 CPUID leaf 7，报 `the guest CPU lacks avx, avx2, fma, xsave`，所以**Dopame OS guest 里的同一套流程未跑成**。根因是**固件级硬阻塞**，不是平台或工具问题：只读核对 `Get-CimInstance Win32_Processor` 得 `VirtualizationFirmwareEnabled=False`、`VMMonitorModeExtensions=False`、`SecondLevelAddressTranslationExtensions=False`（CPU 为 12th Gen i5-12450H，硬件支持 VT-x 但 BIOS 未开启）；WSL2 依赖服务 `LxssManager` 为 `Stopped/Disabled`，`wsl --status` 报 `0x80070422`。因此 WHPX / Hyper-V / WSL2 / KVM 全部没有硬件虚拟化基础。另试过魔搭 DSW（vmx|svm=0）、InstaBox（无 `/dev/kvm`），同样不可行。四项功能在 Windows 运行时用 `acdev test` 逐项验过（连跑三轮 4/4），`acdev check` / `acdev build` 通过，CI 三次提交全绿。**不把 Windows 实测写成 guest 实测。** 要补 guest 验证，需在 BIOS 打开 VT-x 后用一台 `ls -l /dev/kvm` 有设备节点的 Linux 宿主跑 `acdev vm start/smoke/act`。
+- 依赖 `acdev vm start` 建立连接，而本机 WHPX 无法设置 CPUID leaf 7，报 `the guest CPU lacks avx, avx2, fma, xsave`，所以**Dopame OS guest 里的同一套流程未跑成**。根因是**固件级硬阻塞**，不是平台或工具问题：只读核对 `Get-CimInstance Win32_Processor` 得 `VirtualizationFirmwareEnabled=False`、`VMMonitorModeExtensions=False`、`SecondLevelAddressTranslationExtensions=False`（CPU 为 12th Gen i5-12450H，硬件支持 VT-x 但 BIOS 未开启）；WSL2 依赖服务 `LxssManager` 为 `Stopped/Disabled`，`wsl --status` 报 `0x80070422`。因此 WHPX / Hyper-V / WSL2 / KVM 全部没有硬件虚拟化基础。另试过魔搭 DSW（vmx|svm=0）、InstaBox（无 `/dev/kvm`），同样不可行。六项功能（四项核心 + 两项新功能）在 Windows 运行时用 `acdev test` 逐项验过（6/6 通过），`acdev check` / `acdev build` 通过，两名新动作 `get_health_score` / `get_incident_stats` 已用 `acdev action` 实测返回预期 JSON。**不把 Windows 实测写成 guest 实测。** 要补 guest 验证，需在 BIOS 打开 VT-x 后用一台 `ls -l /dev/kvm` 有设备节点的 Linux 宿主跑 `acdev vm start/smoke/act`。

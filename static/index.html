@@ -14,6 +14,7 @@
       <button type="button" data-view="monitors">监控</button>
       <button type="button" data-view="incidents">故障</button>
       <button type="button" data-view="statuspages">状态页</button>
+      <button type="button" data-view="health">健康分</button>
       <button type="button" id="logout">退出登录</button>
     </nav>
     <div id="uname" class="uname" aria-live="polite"></div>
@@ -96,6 +97,22 @@
         <ul id="page-list" class="list"></ul>
       </div>
       <div id="overview" class="card" hidden aria-live="polite"></div>
+    </section>
+
+    <!-- 新增功能：全局健康分 + 故障 MTTR 统计 -->
+    <section id="view-health" class="view" hidden>
+      <h2>健康分与故障统计</h2>
+      <p class="lead">上游 OneUptime 没有跨监控的单值健康分与 MTTR 聚合，这里基于本地探测与故障数据实时计算。</p>
+      <div class="card">
+        <h3>全局健康分</h3>
+        <p><strong id="health-score" class="score">—</strong> <span id="health-label" class="badge neutral">无数据</span></p>
+        <p id="health-meta" class="muted"></p>
+        <ul id="health-permonitor" class="list" aria-live="polite"></ul>
+      </div>
+      <div class="card">
+        <h3>故障 MTTR（平均恢复时长）</h3>
+        <p id="incident-stats" class="muted" aria-live="polite">暂无故障数据。</p>
+      </div>
     </section>
   </main>
 

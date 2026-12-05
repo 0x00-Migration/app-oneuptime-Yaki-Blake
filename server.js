@@ -423,6 +423,58 @@ const routes = async (req, res, url) => {
         });
     }
 
+    // 新增功能一：全局健康分。按各监控的历史探测算可用率，再取平均，按当前故障扣分。
+    // 上游 OneUptime 没有跨监控的单值健康分，这里是基于本地数据的聚合指标。
+    if (path === '/api/health-score' && req.method === 'GET') {
+        return void requireUser(req, res, url, (user) => {
+            const mine = Object.values(monitors).filter((m) => m.owner === user);
+            const openIncidents = Object.values(incidents).filter((i) => {
+                const m = monitors[i.monitorId];
+                return m && m.owner === user && i.status === 'open';
+            });
+            const perMonitor = mine.map((m) => {
+                const st = status[m.id] || { upCount: 0, downCount: 0, current: 'unknown' };
+                const total = (st.upCount || 0) + (st.downCount || 0);
+                const uptime = total ? Math.round((st.upCount / total) * 1000) / 10 : null;
+                return { id: m.id, name: m.name, current: st.current, uptime, checks: total };
+            });
+            const scored = perMonitor.filter((m) => m.uptime !== null);
+            const avg = scored.length ? Math.round((scored.reduce((sum, m) => sum + m.uptime, 0) / scored.length) * 10) / 10 : null;
+            // 每个未解决故障扣 10 分，下限 0；无数据时健康分为 null。
+            const score = avg === null ? null : Math.max(0, Math.round((avg - openIncidents.length * 10) * 10) / 10);
+            const label = score === null ? '无数据' : score >= 95 ? '优秀' : score >= 80 ? '良好' : score >= 60 ? '一般' : '需关注';
+            send(res, 200, { score, label, monitorCount: mine.length, openIncidents: openIncidents.length, perMonitor });
+        });
+    }
+
+    // 新增功能二：故障 MTTR（平均恢复时长）统计。上游只展示单条故障，不做聚合统计。
+    if (path === '/api/incident-stats' && req.method === 'GET') {
+        return void requireUser(req, res, url, (user) => {
+            const mine = new Set(Object.values(monitors).filter((m) => m.owner === user).map((m) => m.id));
+            const list = Object.values(incidents).filter((i) => mine.has(i.monitorId));
+            const resolved = list.filter((i) => i.status === 'resolved' && i.resolvedAt);
+            const durations = resolved.map((i) => i.resolvedAt - i.createdAt).filter((d) => d >= 0);
+            const mttrMs = durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : null;
+            const byMonitor = {};
+            for (const i of list) {
+                const key = i.monitorName || i.monitorId;
+                byMonitor[key] = byMonitor[key] || { total: 0, open: 0, resolved: 0, automatic: 0 };
+                byMonitor[key].total++;
+                if (i.status === 'open') { byMonitor[key].open++; }
+                if (i.status === 'resolved') { byMonitor[key].resolved++; }
+                if (i.isCreatedAutomatically) { byMonitor[key].automatic++; }
+            }
+            send(res, 200, {
+                total: list.length,
+                open: list.filter((i) => i.status === 'open').length,
+                resolved: resolved.length,
+                automatic: list.filter((i) => i.isCreatedAutomatically).length,
+                mttrMs,
+                byMonitor,
+            });
+        });
+    }
+
     send(res, 404, { error: 'not found' });
 };
 

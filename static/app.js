@@ -43,7 +43,7 @@ const toast = (msg) => {
 const setView = (view) => {
     state.view = view;
     for (const el of $$('.view')) { el.hidden = true; }
-    const map = { auth: '#view-auth', monitors: '#view-monitors', incidents: '#view-incidents', statuspages: '#view-statuspages' };
+    const map = { auth: '#view-auth', monitors: '#view-monitors', incidents: '#view-incidents', statuspages: '#view-statuspages', health: '#view-health' };
     if (map[view]) { $(map[view]).hidden = false; }
     $('#nav').hidden = !state.user;
     $('#logout').hidden = !state.user;
@@ -265,11 +265,49 @@ const viewStatusPage = async (id) => {
     }
 };
 
+// 新增功能一：全局健康分渲染。
+const loadHealthScore = async () => {
+    const data = await api('/api/health-score');
+    const scoreEl = $('#health-score');
+    scoreEl.textContent = data.score === null ? '—' : `${data.score}%`;
+    const labelEl = $('#health-label');
+    labelEl.textContent = data.label;
+    labelEl.className = `badge ${data.score !== null && data.score >= 80 ? 'ok' : data.score !== null ? 'open' : 'neutral'}`;
+    $('#health-meta').textContent = `${data.monitorCount} 个监控 · ${data.openIncidents} 个未解决故障`;
+    const list = $('#health-permonitor');
+    list.textContent = '';
+    for (const m of data.perMonitor) {
+        const li = document.createElement('li');
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = m.name;
+        const rate = document.createElement('span');
+        rate.className = 'muted';
+        rate.textContent = m.uptime === null ? '无数据' : `可用率 ${m.uptime}% · ${m.checks} 次检查`;
+        li.append(name, rate, badge(m.current === 'up' ? '正常' : m.current === 'down' ? '故障' : '未检查', m.current === 'up' ? 'up' : m.current === 'down' ? 'down' : 'neutral'));
+        list.append(li);
+    }
+    return data;
+};
+
+// 新增功能二：故障 MTTR 统计渲染。
+const loadIncidentStats = async () => {
+    const data = await api('/api/incident-stats');
+    const el = $('#incident-stats');
+    const mttr = data.mttrMs === null ? '—' : data.mttrMs < 1000 ? `${data.mttrMs} ms` : `${Math.round(data.mttrMs / 1000)} 秒`;
+    el.textContent = `共 ${data.total} 条故障：${data.open} 未解决 / ${data.resolved} 已解决 / ${data.automatic} 条自动创建。平均恢复时长（MTTR）${mttr}。`;
+    return data;
+};
+
 const loadAll = async () => {
     await Promise.all([loadMonitors(), loadIncidents(), loadPages()]);
-    const { state } = await api('/api/test-endpoint/state');
-    $('#test-current').textContent = state;
+    const testState = await api('/api/test-endpoint/state');
+    $('#test-current').textContent = testState.state;
+    if (state.view === 'health') { await Promise.all([loadHealthScore(), loadIncidentStats()]); }
 };
+
+// 切到健康分视图时刷新聚合数据。
+const refreshHealth = async () => { await Promise.all([loadHealthScore(), loadIncidentStats()]); };
 
 const setTestState = async (value) => {
     const res = await api('/api/test-endpoint/state', { method: 'POST', body: { state: value } });
@@ -305,7 +343,11 @@ $('#btn-login').addEventListener('click', async () => {
 });
 $('#logout').addEventListener('click', () => doLogout());
 for (const btn of $$('#nav button[data-view]')) {
-    btn.addEventListener('click', () => { setView(btn.dataset.view); if (btn.dataset.view === 'statuspages') { loadPages().catch(() => {}); } });
+    btn.addEventListener('click', () => {
+        setView(btn.dataset.view);
+        if (btn.dataset.view === 'statuspages') { loadPages().catch(() => {}); }
+        if (btn.dataset.view === 'health') { refreshHealth().catch(() => {}); }
+    });
 }
 $('#monitor-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -402,6 +444,16 @@ actions.handle('create_status_page', guard(async (args) => {
 actions.handle('view_status_page', guard(async (args) => {
     await viewStatusPage(args.id);
     return { id: args.id, overview: $('#overview').innerText };
+}));
+
+// 新增功能的动作：和「健康分」视图用同一套加载函数。
+actions.handle('get_health_score', guard(async () => {
+    const data = await loadHealthScore();
+    return { score: data.score, label: data.label, monitorCount: data.monitorCount, openIncidents: data.openIncidents };
+}));
+actions.handle('get_incident_stats', guard(async () => {
+    const data = await loadIncidentStats();
+    return { total: data.total, open: data.open, resolved: data.resolved, automatic: data.automatic, mttrMs: data.mttrMs };
 }));
 
 // 启动：用已有 token 恢复会话。
