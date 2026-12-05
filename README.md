@@ -2,11 +2,28 @@
 
 OneUptime 在 Dopame OS 上的应用：注册登录、对接口的 HTTP 监控、监控失败自动建故障、状态页显示监控状态。
 
-## 来源与许可证
+## Upstream（来源与许可证）
 
-迁移自 [OneUptime](https://github.com/OneUptime/oneuptime) 18.3.0（社区版代码为 Apache-2.0，`ee/` 企业版不在本次迁移范围内，随包不含）。
+迁移自 [OneUptime](https://github.com/OneUptime/oneuptime)，上游版本 tag `v18.3.0`（社区版代码为 Apache-2.0，`ee/` 企业版不在本次迁移范围内，随包不含）。
 
 上游是 6 套前端 + 6 容器（PostgreSQL / Valkey / ClickHouse / app / probe / ingress）+ 20 余个原生模块的微服务系统，最低 8 GB 内存、Node >= 26，与 Dopame OS 单应用、单 socket 的模型不匹配。因此本应用是**重写实现**：只对齐上游的功能语义（首个账号自动 admin、criteria 命中自动建 Incident 并去重、状态页读 monitor 的状态时间线），**未包含任何上游源码**。许可证见 [LICENSE](LICENSE)（Apache-2.0）。
+
+## Changes
+
+本应用是**重写实现**：没有 `upstream/` 子模块，也没有 `patches/`。上游 OneUptime 是 6 套前端 + 6 容器（PostgreSQL / Valkey / ClickHouse / app / probe / ingress）+ 20 余个原生模块的微服务系统（最低 8 GB 内存、Node ≥ 26），与 Dopame OS 单应用、单 AF_UNIX socket 的模型不匹配，无法原样打包。因此按上游功能语义重写。相对上游的关键改动（含原因）：
+
+| 改动 | 为什么 | 对应实现 |
+| --- | --- | --- |
+| 六容器微服务 → 单 Node 后端 | 平台只给一个应用、一个 AF_UNIX socket，不能起多容器 | `server.js`（`node:http`）；对应迁移提交 `eeaa0f2` |
+| PostgreSQL / Valkey / ClickHouse → `ACDE_APP_DATA` JSON 文件 | 无随包服务许可、无现场安装依赖；平台只提供该持久目录 | `server.js` 的原子写 JSON；对应迁移提交 `eeaa0f2` |
+| 独立 probe 进程 → 后端内探测循环 | 同上，采用单进程模型 | `startProbeLoop`；对应迁移提交 `eeaa0f2`，加固提交 `b5e1c32` |
+| 邮件验证 / OAuth / 规则引擎 / 通知渠道 → 首个账号直接 admin、criteria 命中自动建故障 | 需要自有 key 的第三方服务不属于本次核心功能 | `server.js`；对应迁移提交 `eeaa0f2` |
+
+## Services
+
+- **随包服务**：无。应用服务为自带 `server.js`（Node `node:http`；项目工具链固定 Bun `1.4.5`，guest 运行时使用 Dopame OS 提供的 Node），账号、监控 CRUD、探测循环、故障、状态页、SSE 全由它提供；页面通过同源 `/api/*` 与 `EventSource` 连接，后端由平台映射到 AF_UNIX socket。
+- **现场安装服务**：无。不使用 PostgreSQL / Valkey / ClickHouse，数据落 `ACDE_APP_DATA`（见“数据”章节），只依赖 Dopame OS 自带的 Node/Bun 运行时。
+- **对外通信**：仅 HTTP 监控探测（对 `http(s)://` 目标发 GET，200–399 判正常）；指向内置 `/api/test-endpoint` 时为进程内判定，不产生真实网络流量。
 
 ## 形态与通信方式
 
@@ -21,9 +38,7 @@ static/app.css       样式
 
 `entry` 为 `/`，后端 `listen()` 由平台改写为 AF_UNIX socket；`backend.files` 把 `static/` 三个文件带进包，后端从 `import.meta.dir || import.meta.dirname || dirname(fileURLToPath(import.meta.url))` 旁边的 `static/` 读取。
 
-**随包服务**：无。应用后端 `server.js` 自带全部逻辑。**现场安装服务**：无——不使用 PostgreSQL / Valkey / ClickHouse，数据全部落本地 JSON 文件（`ACDE_APP_DATA`），只依赖 Dopame OS 自带的 Node/Bun 运行时。后端与外部服务的唯一通信是 HTTP 监控探测：对 `http(s)://` 目标发 GET，按状态码 200–399 判正常；指向内置 `/api/test-endpoint` 时在进程内判定，避开 acde 的 unix-socket 限制。页面到后端走同源 `/api/*` 与 `EventSource` SSE。
-
-## 四项核心功能怎么验
+## Checking the core features（四项核心功能怎么验）
 
 1. **注册登录**：打开应用 → 填用户名密码 → 点「注册」进入 HTTP 监控页；点「退出登录」再登录，此前建的监控都还在。首个注册的账号显示「管理员」。
 2. **新建 HTTP 监控**：在 HTTP 监控页填名称、URL（默认 `http://localhost/api/test-endpoint`）、间隔 → 点「新建监控」，列表出现该监控且立即探测，默认显示「正常」。
@@ -43,7 +58,7 @@ acdev test           # 六项验收（四项核心 + 两项新功能），一条
 
 `acdev test` 跑 `acceptance.e2e.ts`：注册登录、新建监控、自动建故障、状态页、健康分、故障 MTTR 统计各一条（6/6），每条开自己的账号。断言走页面本身，点按钮、打字、读 DOM，不绕过界面直接调接口。
 
-## 应用动作（总管可操作 / 可调用）
+## Manager AI（应用动作：总管可操作 / 可调用）
 
 四项核心功能与两项新功能都声明成了「应用动作」，总管把它们当工具调用，页面用 `acde:actions` 的 `handle()` 实现，和人点界面走同一套状态与函数。本地自测：`acdev action oneuptime <动作> '<参数 JSON>'`。
 
@@ -76,13 +91,13 @@ statusPages.json    id → { name, monitorIds[], announcements[], owner }
 
 登录成功后后端返回 token，前端存 `localStorage`，每次请求走 `x-ou-token` 头（平台页面不保留后端下发的 cookie）；`EventSource` 不能带头，事件流用 `?t=` 传 token。JSON 采用「先写临时文件再 rename」的原子写，避免进程中断留下半个文件。
 
-## 用了哪些 AI 工具
+## AI tools（用了哪些 AI 工具）
 
 - 编码与排障：DeepSeek Harness（DSH）作为主会话框架，配合其多模型路由做代码生成与推理。
 - 平台工具链：`acdev` 1.2.3（`check` / `dev` / `build` / `test` / `action` / `eval`）。
 - 说明：以上为本应用实际使用的工具，可按会话记录核对。
 
-## 新功能（相对上游）
+## New features（相对上游的新功能）
 
 上游 OneUptime 没有以下能力，属本次迁移新增：
 
