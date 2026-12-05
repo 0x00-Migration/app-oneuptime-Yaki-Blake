@@ -80,6 +80,15 @@ statusPages.json    id → { name, monitorIds[], announcements[], owner }
 - 平台工具链：`acdev` 1.2.3（`check` / `dev` / `build` / `test` / `action` / `eval`）。
 - 说明：以上为本应用实际使用的工具，可按会话记录核对。
 
+## 新功能（相对上游）
+
+上游 OneUptime 没有以下能力，属本次迁移新增：
+
+| 新功能 | 为什么加 | 验证步骤 |
+| --- | --- | --- |
+| 内置可控测试端点 `/api/test-endpoint` | 干净评审机没有外部 HTTP 测试端点，否则功能 2、3 的失败场景无法稳定触发 | 浏览器访问 `/api/test-endpoint?state=ok` 返回 200、`?state=fail` 返回 500；应用内把监控 URL 指向它，切 fail 后立即检查 → 自动建故障 |
+| 一键切换端点状态（`set_test_endpoint` 动作 + 界面按钮） | 让评审和管理器 agent 不必改配置就能构造成功/失败两种状态 | `acdev action oneuptime set_test_endpoint '{"state":"fail"}'` 返回 `{"ok":true,"output":{"state":"fail"}}`，配合 `check_monitor` 触发故障，再切回 ok 自动解决 |
+
 ## 与原版的差异 / 已知问题
 
 - 这是重写实现，不含上游源码；登录免邮件验证码（首个账号直接 admin），失败告警只做「自动建故障 + SSE 广播」，不含上游的规则引擎、通知渠道与 ClickHouse 指标。
