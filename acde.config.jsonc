@@ -5,7 +5,7 @@
   "type": "app",
   "id": "oneuptime",
   "label": "OneUptime",
-  "icon": "application-monitor",
+  "icon": "utilities-system-monitor",
   "entry": "/",
   "public": "static",
   "backend": {
